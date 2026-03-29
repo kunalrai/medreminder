@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { api, Appointment, Patient } from '../api'
+import { api } from '../api'
+import type { Appointment, Patient } from '../api'
 import { format, parseISO } from 'date-fns'
 
 const inputStyle = { padding: '8px 10px', borderRadius: 6, border: '1px solid #e2e8f0', fontSize: 14, width: '100%' }
@@ -38,7 +39,7 @@ function AppointmentForm({ initial, patients, onSave, onCancel }: {
       <textarea placeholder="Notes" value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))}
         style={{ ...inputStyle, resize: 'vertical', minHeight: 60 }} />
       {initial?.id && (
-        <select value={form.status} onChange={e => setForm(f => ({ ...f, status: e.target.value }))} style={inputStyle}>
+        <select value={form.status} onChange={e => setForm(f => ({ ...f, status: e.target.value as Appointment['status'] }))} style={inputStyle}>
           <option value="scheduled">Scheduled</option>
           <option value="confirmed">Confirmed</option>
           <option value="cancelled">Cancelled</option>

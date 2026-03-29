@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
-import { api, Appointment, Patient } from '../api'
+import { api } from '../api'
+import type { Appointment, Patient } from '../api'
 import { format, isToday, isTomorrow, parseISO } from 'date-fns'
 import { useAuth } from '../AuthContext'
 

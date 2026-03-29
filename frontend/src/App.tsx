@@ -1,3 +1,4 @@
+import React from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
 import { useAuth } from './AuthContext'
 import Layout from './pages/Layout'
@@ -9,7 +10,7 @@ import AppointmentsPage from './pages/AppointmentsPage'
 import ReminderRulesPage from './pages/ReminderRulesPage'
 import AnalyticsPage from './pages/AnalyticsPage'
 
-function RequireAuth({ children }: { children: JSX.Element }) {
+function RequireAuth({ children }: { children: React.ReactElement }) {
   const { doctor, loading } = useAuth()
   if (loading) return <div style={{ padding: 40 }}>Loading...</div>
   if (!doctor) return <Navigate to="/login" replace />
