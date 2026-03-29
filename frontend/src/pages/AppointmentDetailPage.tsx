@@ -1,4 +1,10 @@
 import { useState } from 'react'
+
+function toLocalInput(isoString: string): string {
+  const d = new Date(isoString)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
 import { useParams, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api'
@@ -58,7 +64,7 @@ export default function AppointmentDetailPage() {
   const handleEdit = () => {
     setForm({
       patient_id: appointment.patient_id,
-      scheduled_at: appointment.scheduled_at.slice(0, 16),
+      scheduled_at: toLocalInput(appointment.scheduled_at),
       duration_minutes: appointment.duration_minutes,
       title: appointment.title || '',
       notes: appointment.notes || '',
@@ -197,12 +203,21 @@ export default function AppointmentDetailPage() {
             <p className="text-slate-400 text-sm">No reminders scheduled</p>
           ) : (
             reminders.map(r => (
-              <div key={r.id} className="bg-white rounded-lg p-3 shadow-sm flex justify-between items-center">
+              <div key={r.id} className="bg-white rounded-lg p-3 shadow-sm flex justify-between items-start">
                 <div>
                   <div className="text-sm font-medium">{r.channel.toUpperCase()}</div>
-                  <div className="text-xs text-slate-500">
-                    {format(parseISO(r.scheduled_at), 'MMM d, h:mm a')}
-                  </div>
+                  {['pending', 'retrying'].includes(r.status) ? (
+                    <div className="text-xs text-amber-600 mt-0.5">
+                      Will be sent on {format(parseISO(r.scheduled_at), 'MMM d, yyyy h:mm a')}
+                    </div>
+                  ) : (
+                    <div className="text-xs text-slate-500 mt-0.5">
+                      {format(parseISO(r.scheduled_at), 'MMM d, h:mm a')}
+                    </div>
+                  )}
+                  {r.error_message && (
+                    <div className="text-xs text-red-500 mt-1">{r.error_message}</div>
+                  )}
                 </div>
                 <span className={`px-2 py-1 rounded-full text-xs ${r.status === 'sent' ? 'bg-emerald-100 text-emerald-700' : r.status === 'failed' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700'}`}>
                   {r.status}

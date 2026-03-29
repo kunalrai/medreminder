@@ -54,5 +54,7 @@ export interface ReminderRule {
   channels: string[];
   message_template?: string;
   is_active: boolean;
+  repeat_every?: number;
+  repeat_unit?: string;
   created_at: string;
 }

@@ -14,17 +14,7 @@ interface Settings {
   openrouter_model: string
 }
 
-const OPENROUTER_MODELS = [
-  { value: 'zhipu/glm-4.5-air:free', label: 'GLM-4.5 Air (Zhipu AI) - Free' },
-  { value: 'openai/gpt-3.5-turbo', label: 'GPT-3.5 Turbo (OpenAI)' },
-  { value: 'openai/gpt-4', label: 'GPT-4 (OpenAI)' },
-  { value: 'openai/gpt-4-turbo', label: 'GPT-4 Turbo (OpenAI)' },
-  { value: 'anthropic/claude-3-haiku', label: 'Claude 3 Haiku (Anthropic)' },
-  { value: 'anthropic/claude-3-sonnet', label: 'Claude 3 Sonnet (Anthropic)' },
-  { value: 'google/gemini-pro', label: 'Gemini Pro (Google)' },
-  { value: 'meta-llama/llama-3-70b-instruct', label: 'Llama 3 70B (Meta)' },
-  { value: 'mistralai/mistral-7b-instruct', label: 'Mistral 7B (Mistral)' },
-]
+
 
 const inputClass = "w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none transition-all text-sm"
 
@@ -39,7 +29,21 @@ export default function SettingsPage() {
     sendgrid_api_key: '', sendgrid_from_email: '', openrouter_api_key: '', openrouter_model: 'zhipu/glm-4.5-air:free',
   })
 
-  useEffect(() => { if (data) setForm(prev => ({ ...prev, ...data })) }, [data])
+    useEffect(() => {
+      if (data) {
+        setForm({
+          twilio_account_sid: data.twilio_account_sid,
+          twilio_auth_token: data.twilio_auth_token,
+          twilio_from_number: data.twilio_from_number,
+          twilio_whatsapp_number: data.twilio_whatsapp_number,
+          twilio_twiml_url: data.twilio_twiml_url,
+          sendgrid_api_key: data.sendgrid_api_key,
+          sendgrid_from_email: data.sendgrid_from_email,
+          openrouter_api_key: data.openrouter_api_key,
+          openrouter_model: data.openrouter_model,
+        });
+      }
+    }, [data])
 
   const mutation = useMutation({
     mutationFn: (settings: Settings) => api.post('/settings', settings),
@@ -80,7 +84,7 @@ export default function SettingsPage() {
           <p className="text-sm text-slate-500 mb-4">Configure AI to help add patients via chat</p>
           <div className="space-y-4">
             <div><label className="block text-sm font-medium text-slate-700 mb-1.5">API Key</label><input type="password" value={form.openrouter_api_key} onChange={e => setForm({ ...form, openrouter_api_key: e.target.value })} className={inputClass} placeholder="sk-or-v1-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" /></div>
-            <div><label className="block text-sm font-medium text-slate-700 mb-1.5">Model</label><select value={form.openrouter_model} onChange={e => setForm({ ...form, openrouter_model: e.target.value })} className={inputClass}>{OPENROUTER_MODELS.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}</select></div>
+            <div><label className="block text-sm font-medium text-slate-700 mb-1.5">Model</label><input type="text" value={form.openrouter_model} onChange={e => setForm({ ...form, openrouter_model: e.target.value })} className={inputClass} placeholder="e.g., openai/gpt-3.5-turbo" /></div>
           </div>
         </div>
 

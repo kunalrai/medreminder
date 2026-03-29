@@ -1,6 +1,7 @@
 import { Router, Response } from 'express';
 import { requireAuth, AuthRequest } from '../middleware/auth';
 import pool from '../db';
+import { inboxNotify } from '../utils/inboxNotify';
 
 const router = Router();
 router.use(requireAuth);
@@ -32,7 +33,9 @@ router.post('/', async (req: AuthRequest, res: Response) => {
        VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
       [req.doctorId, name, email || null, phone || null, whatsapp || null, date_of_birth || null, notes || null]
     );
-    return res.status(201).json(result.rows[0]);
+    const p = result.rows[0];
+    inboxNotify(req.doctorId!, 'New Patient Added', `Patient "${p.name}" was added.${p.phone ? ` Phone: ${p.phone}.` : ''}${p.email ? ` Email: ${p.email}.` : ''}`);
+    return res.status(201).json(p);
   } catch (err) {
     console.error(err);
     return res.status(500).json({ error: 'Internal server error' });
@@ -62,7 +65,9 @@ router.put('/:id', async (req: AuthRequest, res: Response) => {
       [name, email || null, phone || null, whatsapp || null, date_of_birth || null, notes || null, req.params.id, req.doctorId]
     );
     if (result.rows.length === 0) return res.status(404).json({ error: 'Not found' });
-    return res.json(result.rows[0]);
+    const p = result.rows[0];
+    inboxNotify(req.doctorId!, 'Patient Updated', `Patient "${p.name}" details were updated.`);
+    return res.json(p);
   } catch (err) {
     console.error(err);
     return res.status(500).json({ error: 'Internal server error' });
@@ -71,7 +76,9 @@ router.put('/:id', async (req: AuthRequest, res: Response) => {
 
 router.delete('/:id', async (req: AuthRequest, res: Response) => {
   try {
+    const existing = await pool.query('SELECT name FROM ar_patients WHERE id = $1 AND doctor_id = $2', [req.params.id, req.doctorId]);
     await pool.query('DELETE FROM ar_patients WHERE id = $1 AND doctor_id = $2', [req.params.id, req.doctorId]);
+    if (existing.rows.length > 0) inboxNotify(req.doctorId!, 'Patient Deleted', `Patient "${existing.rows[0].name}" was deleted.`);
     return res.status(204).send();
   } catch (err) {
     console.error(err);

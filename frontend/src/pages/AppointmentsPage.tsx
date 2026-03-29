@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { motion } from 'framer-motion'
 import { api } from '../api'
 import type { Appointment, Patient } from '../api'
 import { format, parseISO } from 'date-fns'
@@ -17,6 +18,12 @@ const STATUS_COLORS: Record<string, string> = {
 
 const localizer = dateFnsLocalizer({ format, parse: (str: string) => parseISO(str), startOfWeek: () => new Date(), getDay: (date: Date) => date.getDay(), locales: { 'en-US': enUS } })
 
+function toLocalInput(isoString: string): string {
+  const d = new Date(isoString)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
 function AppointmentForm({ initial, patients, onSave, onCancel }: {
   initial?: Partial<Appointment>
   patients: Patient[]
@@ -25,7 +32,7 @@ function AppointmentForm({ initial, patients, onSave, onCancel }: {
 }) {
   const [form, setForm] = useState({
     patient_id: initial?.patient_id || '',
-    scheduled_at: initial?.scheduled_at ? initial.scheduled_at.slice(0, 16) : '',
+    scheduled_at: initial?.scheduled_at ? toLocalInput(initial.scheduled_at) : '',
     duration_minutes: initial?.duration_minutes || 30,
     title: initial?.title || '',
     notes: initial?.notes || '',
@@ -145,22 +152,34 @@ export default function AppointmentsPage() {
       ) : (
         <div className="space-y-3">
           {appointments.map(a => (
-            <div key={a.id} className="bg-white rounded-lg p-4 shadow-sm">
+            <div key={a.id} className="perspective-800" style={{ perspective: 800 }}>
               {editing?.id === a.id ? (
-                <AppointmentForm initial={a} patients={patients} onSave={data => update.mutate({ id: a.id, ...data } as Record<string, unknown> & { id: string })} onCancel={() => setEditing(null)} />
+                <div className="bg-white rounded-lg p-4 shadow-sm">
+                  <AppointmentForm initial={a} patients={patients} onSave={data => update.mutate({ id: a.id, ...data } as Record<string, unknown> & { id: string })} onCancel={() => setEditing(null)} />
+                </div>
               ) : (
-                <div 
-                  className="flex flex-wrap justify-between items-start gap-3 cursor-pointer hover:bg-slate-50 -m-2 p-2 rounded-lg transition-colors"
+                <motion.div
+                  className="bg-white rounded-lg p-4 shadow-sm cursor-pointer"
+                  style={{ transformStyle: 'preserve-3d' }}
+                  whileHover={{
+                    rotateX: -3,
+                    translateY: -4,
+                    scale: 1.01,
+                    boxShadow: '0 20px 40px rgba(0,0,0,0.15), 0 0 0 1px rgba(59,130,246,0.1)',
+                  }}
+                  transition={{ type: 'spring', stiffness: 300, damping: 20 }}
                   onClick={() => navigate(`/appointments/${a.id}`)}
                 >
-                  <div>
-                    <div className="font-medium text-slate-800">{a.patient_name} {a.title && `— ${a.title}`}</div>
-                    <div className="text-sm text-slate-500 mt-1">{format(parseISO(a.scheduled_at), 'MMM d, yyyy h:mm a')} · {a.duration_minutes} min</div>
+                  <div className="flex flex-wrap justify-between items-start gap-3">
+                    <div>
+                      <div className="font-medium text-slate-800">{a.patient_name} {a.title && `— ${a.title}`}</div>
+                      <div className="text-sm text-slate-500 mt-1">{format(parseISO(a.scheduled_at), 'MMM d, yyyy h:mm a')} · {a.duration_minutes} min</div>
+                    </div>
+                    <div className="flex gap-2 items-center">
+                      <span className="px-2 py-1 rounded-full text-xs" style={{ backgroundColor: STATUS_COLORS[a.status] || '#f1f5f9' }}>{a.status}</span>
+                    </div>
                   </div>
-                  <div className="flex gap-2 items-center">
-                    <span className="px-2 py-1 rounded-full text-xs" style={{ backgroundColor: STATUS_COLORS[a.status] || '#f1f5f9' }}>{a.status}</span>
-                  </div>
-                </div>
+                </motion.div>
               )}
             </div>
           ))}

@@ -9,8 +9,10 @@ import remindersRouter from './routes/reminders';
 import settingsRouter from './routes/settings';
 import inboxRouter from './routes/inbox';
 import aiChatRouter from './routes/ai-chat';
+import issuesRouter from './routes/issues';
 import { runMigrations } from './db/migrate';
 import { startScheduler } from './notifications/scheduler';
+import logger from './logger';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -26,15 +28,16 @@ app.use('/api/reminders', remindersRouter);
 app.use('/api/settings', settingsRouter);
 app.use('/api/inbox', inboxRouter);
 app.use('/api/ai-chat', aiChatRouter);
+app.use('/api/issues', issuesRouter);
 
 app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
 
 async function start() {
   await runMigrations();
   app.listen(PORT, () => {
-    console.log(`Server running on port ${PORT}`);
-    startScheduler(60_000); // check for due reminders every minute
+    logger.info('server', `Server running on port ${PORT}`);
+    startScheduler(60_000);
   });
 }
 
-start().catch(console.error);
+start().catch((err) => logger.error('server', err.message, { stack: err.stack }));

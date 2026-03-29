@@ -51,6 +51,8 @@ CREATE TABLE IF NOT EXISTS ar_reminder_rules (
   channels JSONB NOT NULL DEFAULT '["email"]',
   message_template TEXT,
   is_active BOOLEAN DEFAULT TRUE,
+  repeat_every INT,
+  repeat_unit VARCHAR(20) CHECK (repeat_unit IN ('days','weeks','months','years')),
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
@@ -67,6 +69,31 @@ CREATE TABLE IF NOT EXISTS ar_reminders (
   error_message TEXT,
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+-- Add repeat columns to ar_reminder_rules if they don't exist (existing databases)
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='ar_reminder_rules' AND column_name='repeat_every') THEN
+    ALTER TABLE ar_reminder_rules ADD COLUMN repeat_every INT;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='ar_reminder_rules' AND column_name='repeat_unit') THEN
+    ALTER TABLE ar_reminder_rules ADD COLUMN repeat_unit VARCHAR(20) CHECK (repeat_unit IN ('days','weeks','months','years'));
+  END IF;
+END$$;
+
+-- Fix status check constraint on existing databases (adds 'retrying' if missing)
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.table_constraints
+    WHERE table_name = 'ar_reminders' AND constraint_name = 'ar_reminders_status_check'
+  ) THEN
+    ALTER TABLE ar_reminders DROP CONSTRAINT ar_reminders_status_check;
+  END IF;
+  ALTER TABLE ar_reminders
+    ADD CONSTRAINT ar_reminders_status_check
+    CHECK (status IN ('pending', 'sent', 'delivered', 'failed', 'retrying'));
+END$$;
 
 -- Indexes
 CREATE INDEX IF NOT EXISTS idx_ar_patients_doctor ON ar_patients(doctor_id);
@@ -108,6 +135,37 @@ CREATE TABLE IF NOT EXISTS inbox_messages (
 
 CREATE INDEX IF NOT EXISTS idx_inbox_doctor ON inbox_messages(doctor_id);
 CREATE INDEX IF NOT EXISTS idx_inbox_read ON inbox_messages(doctor_id, is_read);
+
+-- Server audit logs
+CREATE TABLE IF NOT EXISTS server_logs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  doctor_id UUID REFERENCES ar_doctors(id) ON DELETE SET NULL,
+  level VARCHAR(20) NOT NULL CHECK (level IN ('info', 'warn', 'error')),
+  source VARCHAR(100) NOT NULL,
+  message TEXT NOT NULL,
+  metadata JSONB,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_server_logs_doctor ON server_logs(doctor_id);
+CREATE INDEX IF NOT EXISTS idx_server_logs_level ON server_logs(level);
+CREATE INDEX IF NOT EXISTS idx_server_logs_created ON server_logs(created_at);
+
+-- Issues tracking
+CREATE TABLE IF NOT EXISTS ar_issues (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  title VARCHAR(500) NOT NULL,
+  description TEXT,
+  status VARCHAR(50) DEFAULT 'open' CHECK (status IN ('open', 'inprogress', 'fixed')),
+  priority VARCHAR(20) DEFAULT 'medium' CHECK (priority IN ('low', 'medium', 'high', 'urgent')),
+  assignee VARCHAR(255),
+  fixed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_ar_issues_status ON ar_issues(status);
+CREATE INDEX IF NOT EXISTS idx_ar_issues_priority ON ar_issues(priority);
 `;
 
 export async function runMigrations() {

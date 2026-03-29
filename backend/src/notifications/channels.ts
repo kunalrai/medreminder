@@ -8,6 +8,8 @@
  *   - Voice: Twilio Programmable Voice (TWILIO_TWIML_URL)
  */
 
+import logger from '../logger';
+
 export interface MessageContext {
   channel: 'sms' | 'email' | 'voice' | 'whatsapp';
   to: string;         // phone or email
@@ -15,6 +17,16 @@ export interface MessageContext {
   doctorName: string;
   appointmentTime: string;
   customTemplate?: string;
+}
+
+export interface DoctorCredentials {
+  twilio_account_sid?: string;
+  twilio_auth_token?: string;
+  twilio_from_number?: string;
+  twilio_whatsapp_number?: string;
+  twilio_twiml_url?: string;
+  sendgrid_api_key?: string;
+  sendgrid_from_email?: string;
 }
 
 export interface SendResult {
@@ -47,21 +59,22 @@ function renderTemplate(template: string | undefined, ctx: MessageContext): stri
     .replace(/{appointment_date}/g, ctx.appointmentTime.split(' at ')[0]);
 }
 
-async function sendSMS(ctx: MessageContext): Promise<SendResult> {
-  const { TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER } = process.env;
-  if (!TWILIO_ACCOUNT_SID || !TWILIO_AUTH_TOKEN || !TWILIO_FROM_NUMBER) {
-    console.log(`[SMS stub] To: ${ctx.to} | Msg: ${renderTemplate(ctx.customTemplate, ctx)}`);
+async function sendSMS(ctx: MessageContext, creds: DoctorCredentials): Promise<SendResult> {
+  const { twilio_account_sid: sid, twilio_auth_token: token, twilio_from_number: from } = creds;
+  if (!sid || !token || !from) {
+    const msg = renderTemplate(ctx.customTemplate, ctx);
+    logger.info('notification', `[SMS stub] To: ${ctx.to}`, { channel: 'sms', to: ctx.to, message: msg });
     return { success: true, externalId: `stub_sms_${Date.now()}` };
   }
   try {
-    const body = renderTemplate(ctx.customTemplate, ctx);
-    const params = new URLSearchParams({ To: ctx.to, From: TWILIO_FROM_NUMBER, Body: body });
+    const body = renderTemplate(ctx.customTemplate, ctx).slice(0, 1600);
+    const params = new URLSearchParams({ To: ctx.to, From: from, Body: body });
     const resp = await fetch(
-      `https://api.twilio.com/2010-04-01/Accounts/${TWILIO_ACCOUNT_SID}/Messages.json`,
+      `https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`,
       {
         method: 'POST',
         headers: {
-          'Authorization': 'Basic ' + Buffer.from(`${TWILIO_ACCOUNT_SID}:${TWILIO_AUTH_TOKEN}`).toString('base64'),
+          'Authorization': 'Basic ' + Buffer.from(`${sid}:${token}`).toString('base64'),
           'Content-Type': 'application/x-www-form-urlencoded',
         },
         body: params.toString(),
@@ -75,10 +88,11 @@ async function sendSMS(ctx: MessageContext): Promise<SendResult> {
   }
 }
 
-async function sendEmail(ctx: MessageContext): Promise<SendResult> {
-  const { SENDGRID_API_KEY, SENDGRID_FROM_EMAIL } = process.env;
-  if (!SENDGRID_API_KEY || !SENDGRID_FROM_EMAIL) {
-    console.log(`[Email stub] To: ${ctx.to} | Msg: ${renderTemplate(ctx.customTemplate, ctx)}`);
+async function sendEmail(ctx: MessageContext, creds: DoctorCredentials): Promise<SendResult> {
+  const { sendgrid_api_key: apiKey, sendgrid_from_email: fromEmail } = creds;
+  if (!apiKey || !fromEmail) {
+    const msg = renderTemplate(ctx.customTemplate, ctx);
+    logger.info('notification', `[Email stub] To: ${ctx.to}`, { channel: 'email', to: ctx.to, message: msg });
     return { success: true, externalId: `stub_email_${Date.now()}` };
   }
   try {
@@ -86,12 +100,12 @@ async function sendEmail(ctx: MessageContext): Promise<SendResult> {
     const resp = await fetch('https://api.sendgrid.com/v3/mail/send', {
       method: 'POST',
       headers: {
-        'Authorization': `Bearer ${SENDGRID_API_KEY}`,
+        'Authorization': `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
         personalizations: [{ to: [{ email: ctx.to }] }],
-        from: { email: SENDGRID_FROM_EMAIL },
+        from: { email: fromEmail },
         subject: `Appointment Reminder — Dr. ${ctx.doctorName}`,
         content: [{ type: 'text/plain', value: body }],
       }),
@@ -106,21 +120,22 @@ async function sendEmail(ctx: MessageContext): Promise<SendResult> {
   }
 }
 
-async function sendVoice(ctx: MessageContext): Promise<SendResult> {
-  const { TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER, TWILIO_TWIML_URL } = process.env;
-  if (!TWILIO_ACCOUNT_SID || !TWILIO_AUTH_TOKEN || !TWILIO_FROM_NUMBER) {
-    console.log(`[Voice stub] To: ${ctx.to} | TwiML: ${renderTemplate(ctx.customTemplate, ctx)}`);
+async function sendVoice(ctx: MessageContext, creds: DoctorCredentials): Promise<SendResult> {
+  const { twilio_account_sid: sid, twilio_auth_token: token, twilio_from_number: from, twilio_twiml_url: twimlUrl } = creds;
+  if (!sid || !token || !from) {
+    const msg = renderTemplate(ctx.customTemplate, ctx);
+    logger.info('notification', `[Voice stub] To: ${ctx.to}`, { channel: 'voice', to: ctx.to, message: msg });
     return { success: true, externalId: `stub_voice_${Date.now()}` };
   }
-  const twiml = TWILIO_TWIML_URL || `https://handler.twilio.com/twiml/placeholder`;
+  const twiml = twimlUrl || `https://handler.twilio.com/twiml/placeholder`;
   try {
-    const params = new URLSearchParams({ To: ctx.to, From: TWILIO_FROM_NUMBER, Url: twiml });
+    const params = new URLSearchParams({ To: ctx.to, From: from, Url: twiml });
     const resp = await fetch(
-      `https://api.twilio.com/2010-04-01/Accounts/${TWILIO_ACCOUNT_SID}/Calls.json`,
+      `https://api.twilio.com/2010-04-01/Accounts/${sid}/Calls.json`,
       {
         method: 'POST',
         headers: {
-          'Authorization': 'Basic ' + Buffer.from(`${TWILIO_ACCOUNT_SID}:${TWILIO_AUTH_TOKEN}`).toString('base64'),
+          'Authorization': 'Basic ' + Buffer.from(`${sid}:${token}`).toString('base64'),
           'Content-Type': 'application/x-www-form-urlencoded',
         },
         body: params.toString(),
@@ -134,25 +149,25 @@ async function sendVoice(ctx: MessageContext): Promise<SendResult> {
   }
 }
 
-async function sendWhatsApp(ctx: MessageContext): Promise<SendResult> {
-  const { TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_WHATSAPP_NUMBER } = process.env;
-  if (!TWILIO_ACCOUNT_SID || !TWILIO_AUTH_TOKEN || !TWILIO_WHATSAPP_NUMBER) {
-    console.log(`[WhatsApp stub] To: ${ctx.to} | Msg: ${renderTemplate(ctx.customTemplate, ctx)}`);
+async function sendWhatsApp(ctx: MessageContext, creds: DoctorCredentials): Promise<SendResult> {
+  const { twilio_account_sid: sid, twilio_auth_token: token, twilio_whatsapp_number: waFrom } = creds;
+  if (!sid || !token || !waFrom) {
+    const msg = renderTemplate(ctx.customTemplate, ctx);
+    logger.info('notification', `[WhatsApp stub] To: ${ctx.to}`, { channel: 'whatsapp', to: ctx.to, message: msg });
     return { success: true, externalId: `stub_wa_${Date.now()}` };
   }
   try {
     const body = renderTemplate(ctx.customTemplate, ctx);
-    const params = new URLSearchParams({
-      To: `whatsapp:${ctx.to}`,
-      From: `whatsapp:${TWILIO_WHATSAPP_NUMBER}`,
-      Body: body,
-    });
+    // Ensure proper whatsapp: prefix on both numbers
+    const toNum = ctx.to.startsWith('whatsapp:') ? ctx.to : `whatsapp:${ctx.to}`;
+    const fromNum = waFrom.startsWith('whatsapp:') ? waFrom : `whatsapp:${waFrom}`;
+    const params = new URLSearchParams({ To: toNum, From: fromNum, Body: body });
     const resp = await fetch(
-      `https://api.twilio.com/2010-04-01/Accounts/${TWILIO_ACCOUNT_SID}/Messages.json`,
+      `https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`,
       {
         method: 'POST',
         headers: {
-          'Authorization': 'Basic ' + Buffer.from(`${TWILIO_ACCOUNT_SID}:${TWILIO_AUTH_TOKEN}`).toString('base64'),
+          'Authorization': 'Basic ' + Buffer.from(`${sid}:${token}`).toString('base64'),
           'Content-Type': 'application/x-www-form-urlencoded',
         },
         body: params.toString(),
@@ -166,12 +181,12 @@ async function sendWhatsApp(ctx: MessageContext): Promise<SendResult> {
   }
 }
 
-export async function sendNotification(ctx: MessageContext): Promise<SendResult> {
+export async function sendNotification(ctx: MessageContext, creds: DoctorCredentials = {}): Promise<SendResult> {
   switch (ctx.channel) {
-    case 'sms': return sendSMS(ctx);
-    case 'email': return sendEmail(ctx);
-    case 'voice': return sendVoice(ctx);
-    case 'whatsapp': return sendWhatsApp(ctx);
+    case 'sms': return sendSMS(ctx, creds);
+    case 'email': return sendEmail(ctx, creds);
+    case 'voice': return sendVoice(ctx, creds);
+    case 'whatsapp': return sendWhatsApp(ctx, creds);
     default: return { success: false, error: `Unknown channel: ${ctx.channel}` };
   }
 }

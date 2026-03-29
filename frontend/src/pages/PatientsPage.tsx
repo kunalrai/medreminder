@@ -25,7 +25,10 @@ function PatientForm({ initial, onSave, onCancel }: {
       <input placeholder="Email" value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))} className={inputClass} />
       <input placeholder="Phone" value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} className={inputClass} />
       <input placeholder="WhatsApp" value={form.whatsapp} onChange={e => setForm(f => ({ ...f, whatsapp: e.target.value }))} className={inputClass} />
-      <input type="date" placeholder="Date of Birth" value={form.date_of_birth} onChange={e => setForm(f => ({ ...f, date_of_birth: e.target.value }))} className={inputClass} />
+      <div>
+        <label className="block text-xs text-slate-500 mb-1">Date of Birth</label>
+        <input type="date" value={form.date_of_birth} onChange={e => setForm(f => ({ ...f, date_of_birth: e.target.value }))} className={inputClass} />
+      </div>
       <textarea placeholder="Notes" value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} className={`${inputClass} resize-none min-h-[60px]`} />
       <div className="flex gap-2">
         <button onClick={() => onSave(form)} className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium transition-colors">Save</button>
@@ -57,7 +60,7 @@ function AIChat({ onAddPatient }: { onAddPatient: (patient: Partial<Patient>) =>
     try {
       const res = await api.post<{ response: string; parsed: ParsedPatient | null }>('/ai-chat/patient', { message: userMsg })
       setMessages(m => [...m, { role: 'assistant', content: res.data.response }])
-      if (res.data.parsed) { setParsedData(res.data.parsed); setShowForm(true) }
+      if (res.data.parsed?.name) { setParsedData(res.data.parsed); setShowForm(true) }
     } catch (err: unknown) {
       const errorMessage = err && typeof err === 'object' && 'response' in err 
         ? (err as { response?: { data?: { error?: string } } }).response?.data?.error 

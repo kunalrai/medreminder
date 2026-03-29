@@ -1,10 +1,11 @@
 /**
  * Reminder scheduler — runs on interval, finds pending reminders, dispatches them.
- * Also generates reminders when new appointments are created based on active rules.
+ * Also generates reminders when new appointments are created based on active reminder rules.
  */
 import pool from '../db';
-import { sendNotification, MessageContext } from './channels';
+import { sendNotification, MessageContext, DoctorCredentials } from './channels';
 import { format } from 'date-fns';
+import logger from '../logger';
 
 const MAX_RETRIES = 3;
 const RETRY_DELAYS_MINUTES = [5, 15, 60]; // retry schedule
@@ -57,22 +58,14 @@ export async function scheduleRemindersForAppointment(appointmentId: string, doc
   }
 }
 
-async function getDoctorSettings(doctorId: string): Promise<any> {
+async function getDoctorCredentials(doctorId: string): Promise<DoctorCredentials> {
   const result = await pool.query(
-    'SELECT * FROM doctor_settings WHERE doctor_id = $1',
+    `SELECT twilio_account_sid, twilio_auth_token, twilio_from_number,
+            twilio_whatsapp_number, twilio_twiml_url, sendgrid_api_key, sendgrid_from_email
+     FROM doctor_settings WHERE doctor_id = $1`,
     [doctorId]
   );
   return result.rows[0] || {};
-}
-
-function setEnvForDoctor(settings: any) {
-  if (settings.twilio_account_sid) process.env.TWILIO_ACCOUNT_SID = settings.twilio_account_sid;
-  if (settings.twilio_auth_token) process.env.TWILIO_AUTH_TOKEN = settings.twilio_auth_token;
-  if (settings.twilio_from_number) process.env.TWILIO_FROM_NUMBER = settings.twilio_from_number;
-  if (settings.twilio_whatsapp_number) process.env.TWILIO_WHATSAPP_NUMBER = settings.twilio_whatsapp_number;
-  if (settings.twilio_twiml_url) process.env.TWILIO_TWIML_URL = settings.twilio_twiml_url;
-  if (settings.sendgrid_api_key) process.env.SENDGRID_API_KEY = settings.sendgrid_api_key;
-  if (settings.sendgrid_from_email) process.env.SENDGRID_FROM_EMAIL = settings.sendgrid_from_email;
 }
 
 /**
@@ -101,9 +94,7 @@ export async function processDueReminders(): Promise<void> {
     `);
 
     for (const row of result.rows) {
-      // Load doctor settings
-      const settings = await getDoctorSettings(row.doctor_id);
-      setEnvForDoctor(settings);
+      const creds = await getDoctorCredentials(row.doctor_id);
 
       const to = row.channel === 'email' ? row.patient_email
                : row.channel === 'whatsapp' ? (row.patient_whatsapp || row.patient_phone)
@@ -122,13 +113,13 @@ export async function processDueReminders(): Promise<void> {
         to,
         patientName: row.patient_name,
         doctorName: row.doctor_name,
-        appointmentTime: format(new Date(row.appointment_time), 'EEEE, MMMM d at h:mm a'),
+        appointmentTime: format(new Date(row.appointment_time), "EEEE, MMMM d 'at' h:mm a"),
         customTemplate: row.message_template,
       };
 
       let result2: { success: boolean; error?: string };
       try {
-        result2 = await sendNotification(ctx);
+        result2 = await sendNotification(ctx, creds);
       } catch (err: any) {
         result2 = { success: false, error: err?.message || String(err) };
       }
@@ -138,12 +129,37 @@ export async function processDueReminders(): Promise<void> {
           `UPDATE ar_reminders SET status='sent', sent_at=NOW(), error_message=NULL WHERE id=$1`,
           [row.id]
         );
+
+        // If the rule has repeat settings, create a follow-up appointment
+        if (row.rule_id) {
+          const ruleResult = await client.query(
+            'SELECT repeat_every, repeat_unit FROM ar_reminder_rules WHERE id = $1',
+            [row.rule_id]
+          );
+          const rule = ruleResult.rows[0];
+          if (rule && rule.repeat_every && rule.repeat_unit) {
+            const newApptResult = await client.query(
+              `INSERT INTO ar_appointments (doctor_id, patient_id, scheduled_at, duration_minutes, title, notes)
+               SELECT doctor_id, patient_id,
+                 scheduled_at + ($1 || ' ' || $2)::interval,
+                 duration_minutes, title, notes
+               FROM ar_appointments WHERE id = $3
+               RETURNING *`,
+              [rule.repeat_every, rule.repeat_unit, row.appointment_id]
+            );
+            if (newApptResult.rows.length > 0) {
+              const newAppt = newApptResult.rows[0];
+              logger.info('scheduler', `Created follow-up appointment ${newAppt.id} for patient via rule ${row.rule_id} (every ${rule.repeat_every} ${rule.repeat_unit})`, { newAppointmentId: newAppt.id, originalAppointmentId: row.appointment_id }, row.doctor_id);
+              await scheduleRemindersForAppointment(newAppt.id, newAppt.doctor_id);
+            }
+          }
+        }
       } else {
         await client.query(
           `UPDATE ar_reminders SET status='failed', error_message=$1, sent_at=NOW() WHERE id=$2`,
           [result2.error, row.id]
         );
-        console.error(`[Reminder ${row.id}] Failed on channel ${row.channel}: ${result2.error}`);
+        logger.error('scheduler', `Reminder ${row.id} failed on channel ${row.channel}: ${result2.error}`, { reminderId: row.id, channel: row.channel, error: result2.error }, row.doctor_id);
       }
     }
   } finally {
@@ -196,13 +212,13 @@ export async function retryFailedReminders(): Promise<void> {
  * intervalMs: how often to check for due reminders (default: 1 minute)
  */
 export function startScheduler(intervalMs = 60_000): NodeJS.Timeout {
-  console.log(`[Scheduler] Starting — checking every ${intervalMs / 1000}s`);
+  logger.info('scheduler', `Starting — checking every ${intervalMs / 1000}s`);
   return setInterval(async () => {
     try {
       await processDueReminders();
       await retryFailedReminders();
-    } catch (err) {
-      console.error('[Scheduler] Error:', err);
+    } catch (err: any) {
+      logger.error('scheduler', 'Scheduler error', { error: err.message, stack: err.stack });
     }
   }, intervalMs);
 }

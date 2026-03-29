@@ -9,8 +9,15 @@ router.use(requireAuth);
 router.get('/', async (req: AuthRequest, res: Response) => {
   const { appointment_id, status } = req.query;
   let query = `
-    SELECT r.*, a.scheduled_at, a.title as appointment_title,
-           p.name as patient_name
+    SELECT r.*, a.scheduled_at as appointment_time, a.title as appointment_title,
+           p.name as patient_name,
+           (
+             SELECT COUNT(*) FROM ar_reminders r2
+             WHERE r2.appointment_id = r.appointment_id
+               AND r2.rule_id IS NOT DISTINCT FROM r.rule_id
+               AND r2.channel = r.channel
+               AND r2.status IN ('failed', 'retrying', 'sent')
+           )::int as retry_count
     FROM ar_reminders r
     JOIN ar_appointments a ON r.appointment_id = a.id
     JOIN ar_patients p ON a.patient_id = p.id

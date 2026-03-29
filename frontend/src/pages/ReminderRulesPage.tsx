@@ -79,7 +79,10 @@ function RuleForm({ initial, onSave, onCancel }: { initial?: Partial<ReminderRul
   const [form, setForm] = useState({
     name: initial?.name || '', hours_before: initial?.hours_before ?? 24,
     channels: initial?.channels || ['email'], message_template: initial?.message_template || '', is_active: initial?.is_active !== false,
+    repeat_every: initial?.repeat_every || '',
+    repeat_unit: initial?.repeat_unit || 'months',
   })
+  const [repeatEnabled, setRepeatEnabled] = useState(!!(initial?.repeat_every && initial?.repeat_unit))
 
   const [activeChannel, setActiveChannel] = useState('sms')
   const [templates, setTemplates] = useState<Record<string, string>>(() => {
@@ -96,7 +99,12 @@ function RuleForm({ initial, onSave, onCancel }: { initial?: Partial<ReminderRul
 
   const handleSave = () => {
     const combinedTemplate = Object.entries(templates).map(([ch, msg]) => `[${ch.toUpperCase()}]\n${msg}`).join('\n\n')
-    onSave({ ...form, message_template: combinedTemplate })
+    onSave({
+      ...form,
+      message_template: combinedTemplate,
+      repeat_every: repeatEnabled && form.repeat_every ? Number(form.repeat_every) : null,
+      repeat_unit: repeatEnabled && form.repeat_every ? form.repeat_unit : null,
+    })
   }
 
   return (
@@ -126,6 +134,35 @@ function RuleForm({ initial, onSave, onCancel }: { initial?: Partial<ReminderRul
             </button>
           ))}
         </div>
+      </div>
+
+      <div>
+        <label className="flex items-center gap-2 text-sm text-slate-600 cursor-pointer">
+          <input type="checkbox" checked={repeatEnabled} onChange={e => setRepeatEnabled(e.target.checked)} className="rounded" />
+          Repeat automatically
+        </label>
+        {repeatEnabled && (
+          <div className="flex gap-3 mt-2 items-center">
+            <input
+              type="number"
+              min={1}
+              placeholder="e.g. 6"
+              value={form.repeat_every}
+              onChange={e => setForm(f => ({ ...f, repeat_every: e.target.value }))}
+              className={`${inputClass} w-28`}
+            />
+            <select
+              value={form.repeat_unit}
+              onChange={e => setForm(f => ({ ...f, repeat_unit: e.target.value }))}
+              className={inputClass}
+            >
+              <option value="days">Days</option>
+              <option value="weeks">Weeks</option>
+              <option value="months">Months</option>
+              <option value="years">Years</option>
+            </select>
+          </div>
+        )}
       </div>
 
       <div>
@@ -170,20 +207,14 @@ export default function ReminderRulesPage() {
     return result
   }
 
-  const create = useMutation({ 
-    mutationFn: (data: Record<string, unknown>) => {
-      const template = Object.entries(data.message_template as Record<string, string>).map(([ch, msg]) => `[${ch.toUpperCase()}]\n${msg}`).join('\n\n')
-      return api.post<ReminderRule>('/reminder-rules', { ...data, message_template: template }).then(r => r.data)
-    }, 
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['reminder-rules'] }); setShowForm(false) } 
+  const create = useMutation({
+    mutationFn: (data: Record<string, unknown>) => api.post<ReminderRule>('/reminder-rules', data).then(r => r.data),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['reminder-rules'] }); setShowForm(false) }
   })
-  
-  const update = useMutation({ 
-    mutationFn: ({ id, ...data }: Record<string, unknown> & { id: string }) => {
-      const template = Object.entries(data.message_template as Record<string, string>).map(([ch, msg]) => `[${ch.toUpperCase()}]\n${msg}`).join('\n\n')
-      return api.put<ReminderRule>(`/reminder-rules/${id}`, { ...data, message_template: template }).then(r => r.data)
-    }, 
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['reminder-rules'] }); setEditing(null) } 
+
+  const update = useMutation({
+    mutationFn: ({ id, ...data }: Record<string, unknown> & { id: string }) => api.put<ReminderRule>(`/reminder-rules/${id}`, data).then(r => r.data),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['reminder-rules'] }); setEditing(null) }
   })
   
   const remove = useMutation({ mutationFn: (id: string) => api.delete(`/reminder-rules/${id}`), onSuccess: () => qc.invalidateQueries({ queryKey: ['reminder-rules'] }) })
@@ -216,6 +247,7 @@ export default function ReminderRulesPage() {
                       {!r.is_active && <span className="text-xs bg-slate-100 px-1.5 py-0.5 rounded text-slate-400">Inactive</span>}
                     </div>
                     <div className="text-sm text-slate-500 mt-1">{r.hours_before}h before · {(r.channels as string[]).map(c => CHANNEL_LABELS[c]).join(', ')}</div>
+                    {r.repeat_every && r.repeat_unit && <div className="text-xs text-blue-500 mt-1">Repeats every {r.repeat_every} {r.repeat_unit}</div>}
                     {r.message_template && <div className="text-xs text-slate-400 mt-1 italic max-w-md truncate">{r.message_template.slice(0, 80)}...</div>}
                   </div>
                   <div className="flex gap-2">

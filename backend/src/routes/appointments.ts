@@ -2,6 +2,7 @@ import { Router, Response } from 'express';
 import { requireAuth, AuthRequest } from '../middleware/auth';
 import pool from '../db';
 import { scheduleRemindersForAppointment } from '../notifications/scheduler';
+import { inboxNotify } from '../utils/inboxNotify';
 
 const router = Router();
 router.use(requireAuth);
@@ -66,6 +67,7 @@ router.post('/', async (req: AuthRequest, res: Response) => {
     );
     const appt = result.rows[0];
     scheduleRemindersForAppointment(appt.id, req.doctorId!).catch(console.error);
+    inboxNotify(req.doctorId!, 'Appointment Created', `New appointment "${appt.title || 'Appointment'}" scheduled for ${new Date(appt.scheduled_at).toLocaleString()}.`);
     return res.status(201).json(appt);
   } catch (err) {
     console.error(err);
@@ -91,18 +93,53 @@ router.get('/:id', async (req: AuthRequest, res: Response) => {
 
 router.put('/:id', async (req: AuthRequest, res: Response) => {
   const { patient_id, scheduled_at, duration_minutes, title, notes, status } = req.body;
+  const client = await pool.connect();
   try {
-    const result = await pool.query(
+    await client.query('BEGIN');
+
+    // Fetch old scheduled_at to detect time change
+    const old = await client.query(
+      'SELECT scheduled_at FROM ar_appointments WHERE id=$1 AND doctor_id=$2',
+      [req.params.id, req.doctorId]
+    );
+    if (old.rows.length === 0) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Not found' }); }
+
+    const result = await client.query(
       `UPDATE ar_appointments
        SET patient_id=$1, scheduled_at=$2, duration_minutes=$3, title=$4, notes=$5, status=$6, updated_at=NOW()
        WHERE id=$7 AND doctor_id=$8 RETURNING *`,
       [patient_id, scheduled_at, duration_minutes || 30, title || null, notes || null, status || 'scheduled', req.params.id, req.doctorId]
     );
-    if (result.rows.length === 0) return res.status(404).json({ error: 'Not found' });
-    return res.json(result.rows[0]);
+    const appt = result.rows[0];
+
+    // If scheduled_at changed, reschedule pending/retrying reminders
+    const oldTime = new Date(old.rows[0].scheduled_at).getTime();
+    const newTime = new Date(scheduled_at).getTime();
+    if (oldTime !== newTime) {
+      // Recalculate scheduled_at for each pending reminder based on its rule's hours_before
+      await client.query(`
+        UPDATE ar_reminders r
+        SET scheduled_at = $1::timestamptz - (rr.hours_before || ' hours')::interval
+        FROM ar_reminder_rules rr
+        WHERE r.rule_id = rr.id
+          AND r.appointment_id = $2
+          AND r.status IN ('pending', 'retrying')
+      `, [scheduled_at, req.params.id]);
+    }
+
+    await client.query('COMMIT');
+
+    // Create reminders if none exist yet (e.g. rule was added after appointment was created)
+    scheduleRemindersForAppointment(appt.id, req.doctorId!).catch(console.error);
+    inboxNotify(req.doctorId!, 'Appointment Updated', `Appointment "${appt.title || 'Appointment'}" updated. Scheduled for ${new Date(appt.scheduled_at).toLocaleString()}.`);
+
+    return res.json(appt);
   } catch (err) {
+    await client.query('ROLLBACK');
     console.error(err);
     return res.status(500).json({ error: 'Internal server error' });
+  } finally {
+    client.release();
   }
 });
 
@@ -125,7 +162,9 @@ router.patch('/:id/status', async (req: AuthRequest, res: Response) => {
 
 router.delete('/:id', async (req: AuthRequest, res: Response) => {
   try {
+    const existing = await pool.query('SELECT title FROM ar_appointments WHERE id=$1 AND doctor_id=$2', [req.params.id, req.doctorId]);
     await pool.query('DELETE FROM ar_appointments WHERE id=$1 AND doctor_id=$2', [req.params.id, req.doctorId]);
+    if (existing.rows.length > 0) inboxNotify(req.doctorId!, 'Appointment Deleted', `Appointment "${existing.rows[0].title || 'Appointment'}" was deleted.`);
     return res.status(204).send();
   } catch (err) {
     console.error(err);

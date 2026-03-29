@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(\"/c/Program Files/PostgreSQL/18/bin/psql\" -h localhost -U postgres -d medreminder -c \"\nSELECT p.name, a.scheduled_at, r.channel, r.status as reminder_status, r.scheduled_at as reminder_at, r.error_message\nFROM ar_appointments a\nJOIN ar_patients p ON a.patient_id = p.id\nLEFT JOIN ar_reminders r ON r.appointment_id = a.id\nWHERE LOWER\\(p.name\\) LIKE '%john%'\nORDER BY a.scheduled_at;\" PGPASSWORD=abc123 2>&1)",
+      "Bash(PGPASSWORD=abc123 \"/c/Program Files/PostgreSQL/18/bin/psql\" -h localhost -U postgres -d medreminder -c \"\nSELECT p.name, a.scheduled_at, r.channel, r.status, r.scheduled_at as reminder_at, r.error_message\nFROM ar_appointments a\nJOIN ar_patients p ON a.patient_id = p.id\nLEFT JOIN ar_reminders r ON r.appointment_id = a.id\nWHERE LOWER\\(p.name\\) LIKE '%john%'\nORDER BY a.scheduled_at;\")",
+      "Bash(PGPASSWORD=abc123 \"/c/Program Files/PostgreSQL/18/bin/psql\" -h localhost -U postgres -d medreminder -c \"\nSELECT name, hours_before, channels, is_active FROM ar_reminder_rules;\nSELECT name, phone FROM ar_patients WHERE LOWER\\(name\\) LIKE '%john%';\")",
+      "Bash(PGPASSWORD=abc123 \"/c/Program Files/PostgreSQL/18/bin/psql\" -h localhost -U postgres -d medreminder -c \"\nSELECT a.id, a.created_at, a.scheduled_at, rr.created_at as rule_created_at, rr.is_active\nFROM ar_appointments a\nJOIN ar_patients p ON a.patient_id = p.id\nCROSS JOIN ar_reminder_rules rr\nWHERE LOWER\\(p.name\\) LIKE '%john%';\")",
+      "Bash(PGPASSWORD=abc123/psql** -h localhost -U postgres -d medreminder *)",
+      "Bash(PGPASSWORD=abc123 \"/c/Program Files/PostgreSQL/18/bin/psql\" -h localhost -U postgres -d medreminder -c \"\nSELECT COUNT\\(*\\) as total_reminders FROM ar_reminders;\nSELECT * FROM ar_reminders LIMIT 5;\")",
+      "Bash(npx tsc:*)",
+      "Bash(node:*)",
+      "Bash",
+      "mcp__postgres__query"
+    ]
+  }
+}
