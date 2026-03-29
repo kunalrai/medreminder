@@ -1,7 +1,24 @@
+# Dependencies
 node_modules/
-dist/
 backend/node_modules/
 frontend/node_modules/
+
+# Build outputs
+dist/
 frontend/dist/
+
+# Environment variables (secrets)
 *.env
-!*.env.example
+*.env.local
+*.env.*.local
+!.env.example
+
+# Logs
+*.log
+npm-debug.log*
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
