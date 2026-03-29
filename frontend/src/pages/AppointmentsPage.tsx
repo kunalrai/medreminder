@@ -37,6 +37,10 @@ function AppointmentForm({ initial, patients, onSave, onCancel }: {
     title: initial?.title || '',
     notes: initial?.notes || '',
     status: initial?.status || 'scheduled',
+    send_reminder: true,
+    is_recurring: false,
+    repeat_every: 1,
+    repeat_unit: 'months',
   })
 
   const inputClass = "w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none transition-all text-sm"
@@ -51,6 +55,42 @@ function AppointmentForm({ initial, patients, onSave, onCancel }: {
       <input type="number" placeholder="Duration (minutes)" value={form.duration_minutes} onChange={e => setForm(f => ({ ...f, duration_minutes: +e.target.value }))} className={inputClass} />
       <input placeholder="Title" value={form.title} onChange={e => setForm(f => ({ ...f, title: e.target.value }))} className={inputClass} />
       <textarea placeholder="Notes" value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} className={`${inputClass} resize-none min-h-[60px]`} />
+      {!initial?.id && (
+        <div className="space-y-3 pt-1 border-t border-slate-100">
+          <label className="flex items-center gap-2 text-sm cursor-pointer select-none">
+            <input type="checkbox" checked={form.send_reminder} onChange={e => setForm(f => ({ ...f, send_reminder: e.target.checked }))} className="rounded" />
+            <span className="text-slate-700 font-medium">Send reminder to patient</span>
+          </label>
+          {form.send_reminder && (
+            <div className="ml-5 space-y-2">
+              <label className="flex items-center gap-2 text-sm cursor-pointer select-none">
+                <input type="checkbox" checked={form.is_recurring} onChange={e => setForm(f => ({ ...f, is_recurring: e.target.checked }))} className="rounded" />
+                <span className="text-slate-700">Recurring appointment</span>
+              </label>
+              {form.is_recurring && (
+                <div className="flex items-center gap-2 text-sm ml-5">
+                  <span className="text-slate-500">Repeats every</span>
+                  <input
+                    type="number" min={1} value={form.repeat_every}
+                    onChange={e => setForm(f => ({ ...f, repeat_every: +e.target.value }))}
+                    className="w-16 px-2 py-1.5 rounded-lg border border-slate-300 text-sm text-center"
+                  />
+                  <select
+                    value={form.repeat_unit}
+                    onChange={e => setForm(f => ({ ...f, repeat_unit: e.target.value }))}
+                    className="px-2 py-1.5 rounded-lg border border-slate-300 text-sm"
+                  >
+                    <option value="days">Days</option>
+                    <option value="weeks">Weeks</option>
+                    <option value="months">Months</option>
+                    <option value="years">Years</option>
+                  </select>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
       {initial?.id && (
         <select value={form.status} onChange={e => setForm(f => ({ ...f, status: e.target.value as Appointment['status'] }))} className={inputClass}>
           <option value="scheduled">Scheduled</option>
@@ -176,6 +216,16 @@ export default function AppointmentsPage() {
                       <div className="text-sm text-slate-500 mt-1">{format(parseISO(a.scheduled_at), 'MMM d, yyyy h:mm a')} · {a.duration_minutes} min</div>
                     </div>
                     <div className="flex gap-2 items-center">
+                      {(a as any).failed_reminders > 0 ? (
+                        <span className="flex items-center gap-1 px-2 py-1 rounded-full text-xs bg-red-100 text-red-600" title="Reminder failed">🔔 Failed</span>
+                      ) : (a as any).sent_reminders > 0 ? (
+                        <span className="flex items-center gap-1 px-2 py-1 rounded-full text-xs bg-emerald-100 text-emerald-700" title="Reminder sent">🔔 Sent</span>
+                      ) : (a as any).pending_reminders > 0 ? (
+                        <span className="flex items-center gap-1 px-2 py-1 rounded-full text-xs bg-amber-100 text-amber-700" title="Reminder scheduled">🔔 {(a as any).pending_reminders} pending</span>
+                      ) : (
+                        <span className="flex items-center gap-1 px-2 py-1 rounded-full text-xs bg-slate-100 text-slate-400" title="No reminders scheduled">🔕 No reminder</span>
+                      )}
+                      {(a as any).is_recurring && <span className="px-2 py-1 rounded-full text-xs bg-purple-100 text-purple-700">↻ Recurring</span>}
                       <span className="px-2 py-1 rounded-full text-xs" style={{ backgroundColor: STATUS_COLORS[a.status] || '#f1f5f9' }}>{a.status}</span>
                     </div>
                   </div>

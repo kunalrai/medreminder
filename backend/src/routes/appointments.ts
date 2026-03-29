@@ -10,7 +10,10 @@ router.use(requireAuth);
 router.get('/', async (req: AuthRequest, res: Response) => {
   const { from, to, patient_id, status } = req.query;
   let query = `
-    SELECT a.*, p.name AS patient_name, p.email AS patient_email, p.phone AS patient_phone
+    SELECT a.*, p.name AS patient_name, p.email AS patient_email, p.phone AS patient_phone,
+      (SELECT COUNT(*) FROM ar_reminders r WHERE r.appointment_id = a.id AND r.status = 'pending') AS pending_reminders,
+      (SELECT COUNT(*) FROM ar_reminders r WHERE r.appointment_id = a.id AND r.status = 'sent') AS sent_reminders,
+      (SELECT COUNT(*) FROM ar_reminders r WHERE r.appointment_id = a.id AND r.status = 'failed') AS failed_reminders
     FROM ar_appointments a
     JOIN ar_patients p ON a.patient_id = p.id
     WHERE a.doctor_id = $1
@@ -50,7 +53,7 @@ router.get('/:id', async (req: AuthRequest, res: Response) => {
 });
 
 router.post('/', async (req: AuthRequest, res: Response) => {
-  const { patient_id, scheduled_at, duration_minutes, title, notes } = req.body;
+  const { patient_id, scheduled_at, duration_minutes, title, notes, send_reminder = true, is_recurring = false, repeat_every, repeat_unit } = req.body;
   if (!patient_id || !scheduled_at) return res.status(400).json({ error: 'patient_id and scheduled_at required' });
   try {
     // Verify patient belongs to doctor
@@ -61,12 +64,12 @@ router.post('/', async (req: AuthRequest, res: Response) => {
     if (patientCheck.rows.length === 0) return res.status(404).json({ error: 'Patient not found' });
 
     const result = await pool.query(
-      `INSERT INTO ar_appointments (doctor_id, patient_id, scheduled_at, duration_minutes, title, notes)
-       VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
-      [req.doctorId, patient_id, scheduled_at, duration_minutes || 30, title || null, notes || null]
+      `INSERT INTO ar_appointments (doctor_id, patient_id, scheduled_at, duration_minutes, title, notes, is_recurring, repeat_every, repeat_unit)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
+      [req.doctorId, patient_id, scheduled_at, duration_minutes || 30, title || null, notes || null, is_recurring, is_recurring ? (repeat_every || null) : null, is_recurring ? (repeat_unit || null) : null]
     );
     const appt = result.rows[0];
-    scheduleRemindersForAppointment(appt.id, req.doctorId!).catch(console.error);
+    if (send_reminder !== false) scheduleRemindersForAppointment(appt.id, req.doctorId!).catch(console.error);
     inboxNotify(req.doctorId!, 'Appointment Created', `New appointment "${appt.title || 'Appointment'}" scheduled for ${new Date(appt.scheduled_at).toLocaleString()}.`);
     return res.status(201).json(appt);
   } catch (err) {
@@ -92,7 +95,7 @@ router.get('/:id', async (req: AuthRequest, res: Response) => {
 });
 
 router.put('/:id', async (req: AuthRequest, res: Response) => {
-  const { patient_id, scheduled_at, duration_minutes, title, notes, status } = req.body;
+  const { patient_id, scheduled_at, duration_minutes, title, notes, status, is_recurring, repeat_every, repeat_unit } = req.body;
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -106,9 +109,9 @@ router.put('/:id', async (req: AuthRequest, res: Response) => {
 
     const result = await client.query(
       `UPDATE ar_appointments
-       SET patient_id=$1, scheduled_at=$2, duration_minutes=$3, title=$4, notes=$5, status=$6, updated_at=NOW()
-       WHERE id=$7 AND doctor_id=$8 RETURNING *`,
-      [patient_id, scheduled_at, duration_minutes || 30, title || null, notes || null, status || 'scheduled', req.params.id, req.doctorId]
+       SET patient_id=$1, scheduled_at=$2, duration_minutes=$3, title=$4, notes=$5, status=$6, is_recurring=$7, repeat_every=$8, repeat_unit=$9, updated_at=NOW()
+       WHERE id=$10 AND doctor_id=$11 RETURNING *`,
+      [patient_id, scheduled_at, duration_minutes || 30, title || null, notes || null, status || 'scheduled', is_recurring ?? false, is_recurring ? (repeat_every || null) : null, is_recurring ? (repeat_unit || null) : null, req.params.id, req.doctorId]
     );
     const appt = result.rows[0];
 

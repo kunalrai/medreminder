@@ -29,9 +29,14 @@ export default function AppointmentDetailPage() {
     queryFn: () => api.get<Appointment>(`/appointments/${id}`).then(r => r.data),
   })
 
-  const { data: reminders = [] } = useQuery({
+  const { data: reminders = [], refetch: refetchReminders } = useQuery({
     queryKey: ['reminders', 'appointment', id],
     queryFn: () => api.get<any[]>(`/reminders?appointment_id=${id}`).then(r => r.data),
+  })
+
+  const scheduleReminder = useMutation({
+    mutationFn: () => api.post(`/reminders/schedule/${id}`),
+    onSuccess: () => { refetchReminders(); qc.invalidateQueries({ queryKey: ['appointments'] }) },
   })
 
   const update = useMutation({
@@ -197,10 +202,22 @@ export default function AppointmentDetailPage() {
       </div>
 
       <div className="mt-6">
-        <h3 className="font-semibold text-slate-800 mb-3">Reminders</h3>
+        <div className="flex justify-between items-center mb-3">
+          <h3 className="font-semibold text-slate-800">Reminders</h3>
+          <button
+            onClick={() => scheduleReminder.mutate()}
+            disabled={scheduleReminder.isPending}
+            className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-medium disabled:opacity-50 transition-colors"
+          >
+            {scheduleReminder.isPending ? 'Scheduling...' : '+ Schedule Reminder'}
+          </button>
+        </div>
+        {scheduleReminder.isSuccess && (
+          <p className="text-emerald-600 text-xs mb-2">Reminders scheduled based on active rules.</p>
+        )}
         <div className="space-y-2">
           {reminders.length === 0 ? (
-            <p className="text-slate-400 text-sm">No reminders scheduled</p>
+            <p className="text-slate-400 text-sm">No reminders scheduled — click "+ Schedule Reminder" to add based on your active rules.</p>
           ) : (
             reminders.map(r => (
               <div key={r.id} className="bg-white rounded-lg p-3 shadow-sm flex justify-between items-start">

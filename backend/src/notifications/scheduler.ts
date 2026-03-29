@@ -82,7 +82,7 @@ export async function processDueReminders(): Promise<void> {
              p.name as patient_name, p.email as patient_email, p.phone as patient_phone, p.whatsapp as patient_whatsapp,
              d.name as doctor_name,
              COALESCE(rr.message_template, '') as message_template,
-             a.doctor_id
+             a.doctor_id, a.is_recurring
       FROM ar_reminders r
       JOIN ar_appointments a ON r.appointment_id = a.id
       JOIN ar_patients p ON a.patient_id = p.id
@@ -130,26 +130,26 @@ export async function processDueReminders(): Promise<void> {
           [row.id]
         );
 
-        // If the rule has repeat settings, create a follow-up appointment
-        if (row.rule_id) {
-          const ruleResult = await client.query(
-            'SELECT repeat_every, repeat_unit FROM ar_reminder_rules WHERE id = $1',
-            [row.rule_id]
+        // If the appointment is recurring and has repeat settings, create the next occurrence
+        if (row.is_recurring) {
+          const apptResult = await client.query(
+            'SELECT repeat_every, repeat_unit FROM ar_appointments WHERE id = $1',
+            [row.appointment_id]
           );
-          const rule = ruleResult.rows[0];
-          if (rule && rule.repeat_every && rule.repeat_unit) {
+          const appt = apptResult.rows[0];
+          if (appt?.repeat_every && appt?.repeat_unit) {
             const newApptResult = await client.query(
-              `INSERT INTO ar_appointments (doctor_id, patient_id, scheduled_at, duration_minutes, title, notes)
+              `INSERT INTO ar_appointments (doctor_id, patient_id, scheduled_at, duration_minutes, title, notes, is_recurring, repeat_every, repeat_unit)
                SELECT doctor_id, patient_id,
                  scheduled_at + ($1 || ' ' || $2)::interval,
-                 duration_minutes, title, notes
+                 duration_minutes, title, notes, is_recurring, repeat_every, repeat_unit
                FROM ar_appointments WHERE id = $3
                RETURNING *`,
-              [rule.repeat_every, rule.repeat_unit, row.appointment_id]
+              [appt.repeat_every, appt.repeat_unit, row.appointment_id]
             );
             if (newApptResult.rows.length > 0) {
               const newAppt = newApptResult.rows[0];
-              logger.info('scheduler', `Created follow-up appointment ${newAppt.id} for patient via rule ${row.rule_id} (every ${rule.repeat_every} ${rule.repeat_unit})`, { newAppointmentId: newAppt.id, originalAppointmentId: row.appointment_id }, row.doctor_id);
+              logger.info('scheduler', `Created follow-up appointment ${newAppt.id} (every ${appt.repeat_every} ${appt.repeat_unit})`, { newAppointmentId: newAppt.id, originalAppointmentId: row.appointment_id }, row.doctor_id);
               await scheduleRemindersForAppointment(newAppt.id, newAppt.doctor_id);
             }
           }

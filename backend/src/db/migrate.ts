@@ -81,6 +81,14 @@ BEGIN
   END IF;
 END$$;
 
+-- Add is_recurring to appointments if missing
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='ar_appointments' AND column_name='is_recurring') THEN
+    ALTER TABLE ar_appointments ADD COLUMN is_recurring BOOLEAN DEFAULT FALSE;
+  END IF;
+END$$;
+
 -- Fix status check constraint on existing databases (adds 'retrying' if missing)
 DO $$
 BEGIN
