@@ -1,10 +1,13 @@
-import { useState } from 'react'
+import { useState, useMemo } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api'
 import type { Appointment, Patient } from '../api'
 import { format, parseISO } from 'date-fns'
+import { Calendar, dateFnsLocalizer } from 'react-big-calendar'
+import { enUS } from 'date-fns/locale'
+import 'react-big-calendar/lib/css/react-big-calendar.css'
 
-const inputStyle = { padding: '8px 10px', borderRadius: 6, border: '1px solid #e2e8f0', fontSize: 14, width: '100%' }
 const STATUS_COLORS: Record<string, string> = {
   scheduled: '#dbeafe',
   confirmed: '#d1fae5',
@@ -12,10 +15,12 @@ const STATUS_COLORS: Record<string, string> = {
   completed: '#e0e7ff',
 }
 
+const localizer = dateFnsLocalizer({ format, parse: (str: string) => parseISO(str), startOfWeek: () => new Date(), getDay: (date: Date) => date.getDay(), locales: { 'en-US': enUS } })
+
 function AppointmentForm({ initial, patients, onSave, onCancel }: {
   initial?: Partial<Appointment>
   patients: Patient[]
-  onSave: (data: any) => void
+  onSave: (data: Record<string, unknown>) => void
   onCancel: () => void
 }) {
   const [form, setForm] = useState({
@@ -26,29 +31,30 @@ function AppointmentForm({ initial, patients, onSave, onCancel }: {
     notes: initial?.notes || '',
     status: initial?.status || 'scheduled',
   })
+
+  const inputClass = "w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none transition-all text-sm"
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <select value={form.patient_id} onChange={e => setForm(f => ({ ...f, patient_id: e.target.value }))} style={inputStyle} required>
+    <div className="space-y-3">
+      <select value={form.patient_id} onChange={e => setForm(f => ({ ...f, patient_id: e.target.value }))} className={inputClass} required>
         <option value="">Select patient *</option>
         {patients.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
       </select>
-      <input type="datetime-local" value={form.scheduled_at} onChange={e => setForm(f => ({ ...f, scheduled_at: e.target.value }))} style={inputStyle} required />
-      <input type="number" placeholder="Duration (minutes)" value={form.duration_minutes}
-        onChange={e => setForm(f => ({ ...f, duration_minutes: +e.target.value }))} style={inputStyle} />
-      <input placeholder="Title" value={form.title} onChange={e => setForm(f => ({ ...f, title: e.target.value }))} style={inputStyle} />
-      <textarea placeholder="Notes" value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))}
-        style={{ ...inputStyle, resize: 'vertical', minHeight: 60 }} />
+      <input type="datetime-local" value={form.scheduled_at} onChange={e => setForm(f => ({ ...f, scheduled_at: e.target.value }))} className={inputClass} required />
+      <input type="number" placeholder="Duration (minutes)" value={form.duration_minutes} onChange={e => setForm(f => ({ ...f, duration_minutes: +e.target.value }))} className={inputClass} />
+      <input placeholder="Title" value={form.title} onChange={e => setForm(f => ({ ...f, title: e.target.value }))} className={inputClass} />
+      <textarea placeholder="Notes" value={form.notes} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} className={`${inputClass} resize-none min-h-[60px]`} />
       {initial?.id && (
-        <select value={form.status} onChange={e => setForm(f => ({ ...f, status: e.target.value as Appointment['status'] }))} style={inputStyle}>
+        <select value={form.status} onChange={e => setForm(f => ({ ...f, status: e.target.value as Appointment['status'] }))} className={inputClass}>
           <option value="scheduled">Scheduled</option>
           <option value="confirmed">Confirmed</option>
           <option value="cancelled">Cancelled</option>
           <option value="completed">Completed</option>
         </select>
       )}
-      <div style={{ display: 'flex', gap: 8 }}>
-        <button onClick={() => onSave(form)} style={{ background: '#1e40af', color: 'white', border: 'none', padding: '8px 16px', borderRadius: 6, cursor: 'pointer', fontSize: 14 }}>Save</button>
-        <button onClick={onCancel} style={{ background: '#e2e8f0', border: 'none', padding: '8px 16px', borderRadius: 6, cursor: 'pointer', fontSize: 14 }}>Cancel</button>
+      <div className="flex gap-2">
+        <button onClick={() => onSave(form)} className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium transition-colors">Save</button>
+        <button onClick={onCancel} className="px-4 py-2 bg-slate-200 hover:bg-slate-300 rounded-lg text-sm transition-colors">Cancel</button>
       </div>
     </div>
   )
@@ -56,9 +62,12 @@ function AppointmentForm({ initial, patients, onSave, onCancel }: {
 
 export default function AppointmentsPage() {
   const qc = useQueryClient()
+  const navigate = useNavigate()
   const [showForm, setShowForm] = useState(false)
   const [editing, setEditing] = useState<Appointment | null>(null)
   const [filterStatus, setFilterStatus] = useState('')
+  const [view, setView] = useState<'list' | 'calendar'>('list')
+  const [currentDate, setCurrentDate] = useState(new Date())
 
   const { data: appointments = [], isLoading } = useQuery({
     queryKey: ['appointments', filterStatus],
@@ -71,77 +80,91 @@ export default function AppointmentsPage() {
   })
 
   const create = useMutation({
-    mutationFn: (data: any) => api.post<Appointment>('/appointments', {
-      ...data,
-      scheduled_at: new Date(data.scheduled_at).toISOString(),
-    }).then(r => r.data),
+    mutationFn: (data: Record<string, unknown>) => api.post<Appointment>('/appointments', { ...data, scheduled_at: new Date(data.scheduled_at as string).toISOString() }).then(r => r.data),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['appointments'] }); setShowForm(false) },
   })
 
   const update = useMutation({
-    mutationFn: ({ id, ...data }: any) => api.put<Appointment>(`/appointments/${id}`, {
-      ...data,
-      scheduled_at: new Date(data.scheduled_at).toISOString(),
-    }).then(r => r.data),
+    mutationFn: ({ id, ...data }: Record<string, unknown> & { id: string }) => api.put<Appointment>(`/appointments/${id}`, { ...data, scheduled_at: new Date(data.scheduled_at as string).toISOString() }).then(r => r.data),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['appointments'] }); setEditing(null) },
   })
 
-  const remove = useMutation({
-    mutationFn: (id: string) => api.delete(`/appointments/${id}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['appointments'] }),
+  const calendarEvents = useMemo(() => appointments.map(a => ({
+    id: a.id,
+    title: `${a.patient_name}${a.title ? ` - ${a.title}` : ''}`,
+    start: parseISO(a.scheduled_at),
+    end: new Date(parseISO(a.scheduled_at).getTime() + a.duration_minutes * 60000),
+    status: a.status,
+  })), [appointments])
+
+  const eventStyleGetter = (event: { status: string }) => ({
+    style: { backgroundColor: STATUS_COLORS[event.status] || '#dbeafe', border: 'none', borderRadius: 4, color: '#374151', fontSize: 12 }
   })
+
+  const handleSelectEvent = (event: { id: string }) => {
+    const appt = appointments.find(a => a.id === event.id)
+    if (appt) setEditing(appt)
+  }
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-        <h2 style={{ margin: 0 }}>Appointments</h2>
-        <button onClick={() => setShowForm(true)} style={{ background: '#1e40af', color: 'white', border: 'none', padding: '8px 16px', borderRadius: 6, cursor: 'pointer' }}>
-          + New Appointment
-        </button>
+      <div className="flex flex-wrap justify-between items-center gap-3 mb-5">
+        <h2 className="text-xl font-bold text-slate-800">Appointments</h2>
+        <div className="flex gap-2">
+          <div className="flex rounded-lg overflow-hidden border border-slate-200">
+            <button onClick={() => setView('list')} className={`px-3 py-1.5 text-sm ${view === 'list' ? 'bg-blue-600 text-white' : 'bg-white text-slate-700 hover:bg-slate-50'}`}>List</button>
+            <button onClick={() => setView('calendar')} className={`px-3 py-1.5 text-sm ${view === 'calendar' ? 'bg-blue-600 text-white' : 'bg-white text-slate-700 hover:bg-slate-50'}`}>Calendar</button>
+          </div>
+          <button onClick={() => setShowForm(true)} className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium transition-colors">+ New</button>
+        </div>
       </div>
 
-      <div style={{ marginBottom: 16, display: 'flex', gap: 8 }}>
-        {['', 'scheduled', 'confirmed', 'cancelled', 'completed'].map(s => (
-          <button key={s} onClick={() => setFilterStatus(s)}
-            style={{ padding: '6px 12px', borderRadius: 16, border: '1px solid #e2e8f0', cursor: 'pointer', fontSize: 13,
-              background: filterStatus === s ? '#1e40af' : 'white', color: filterStatus === s ? 'white' : '#374151' }}>
-            {s || 'All'}
-          </button>
-        ))}
-      </div>
-
-      {showForm && (
-        <div style={{ background: 'white', padding: 20, borderRadius: 10, marginBottom: 16, boxShadow: '0 1px 4px rgba(0,0,0,0.08)' }}>
-          <h3 style={{ marginTop: 0, marginBottom: 16 }}>New Appointment</h3>
-          <AppointmentForm patients={patients} onSave={data => create.mutate(data)} onCancel={() => setShowForm(false)} />
+      {view === 'list' && (
+        <div className="flex flex-wrap gap-2 mb-4">
+          {['', 'scheduled', 'confirmed', 'cancelled', 'completed'].map(s => (
+            <button key={s} onClick={() => setFilterStatus(s)} className={`px-3 py-1.5 rounded-full text-xs border transition-colors ${filterStatus === s ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'}`}>
+              {s || 'All'}
+            </button>
+          ))}
         </div>
       )}
 
-      {isLoading ? <p>Loading...</p> : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      {showForm && (
+        <div className="bg-white rounded-xl p-5 shadow-sm mb-4">
+          <h3 className="font-semibold text-slate-800 mb-4">New Appointment</h3>
+          <AppointmentForm patients={patients} onSave={data => create.mutate(data as Record<string, unknown>)} onCancel={() => setShowForm(false)} />
+        </div>
+      )}
+
+      {view === 'calendar' ? (
+        <div className="bg-white rounded-xl p-4 shadow-sm h-[500px]">
+          <Calendar localizer={localizer} events={calendarEvents} startAccessor="start" endAccessor="end" date={currentDate} onNavigate={setCurrentDate} view={view === 'calendar' ? undefined : 'month'} onSelectEvent={handleSelectEvent} eventPropGetter={eventStyleGetter} style={{ height: '100%' }} />
+        </div>
+      ) : isLoading ? (
+        <p className="text-slate-500">Loading...</p>
+      ) : (
+        <div className="space-y-3">
           {appointments.map(a => (
-            <div key={a.id} style={{ background: 'white', padding: '14px 18px', borderRadius: 8, boxShadow: '0 1px 4px rgba(0,0,0,0.06)' }}>
+            <div key={a.id} className="bg-white rounded-lg p-4 shadow-sm">
               {editing?.id === a.id ? (
-                <AppointmentForm initial={a} patients={patients} onSave={data => update.mutate({ id: a.id, ...data })} onCancel={() => setEditing(null)} />
+                <AppointmentForm initial={a} patients={patients} onSave={data => update.mutate({ id: a.id, ...data } as Record<string, unknown> & { id: string })} onCancel={() => setEditing(null)} />
               ) : (
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div 
+                  className="flex flex-wrap justify-between items-start gap-3 cursor-pointer hover:bg-slate-50 -m-2 p-2 rounded-lg transition-colors"
+                  onClick={() => navigate(`/appointments/${a.id}`)}
+                >
                   <div>
-                    <div style={{ fontWeight: 600 }}>{a.patient_name} {a.title ? `— ${a.title}` : ''}</div>
-                    <div style={{ fontSize: 13, color: '#64748b', marginTop: 2 }}>
-                      {format(parseISO(a.scheduled_at), 'MMM d, yyyy h:mm a')} · {a.duration_minutes} min
-                    </div>
+                    <div className="font-medium text-slate-800">{a.patient_name} {a.title && `— ${a.title}`}</div>
+                    <div className="text-sm text-slate-500 mt-1">{format(parseISO(a.scheduled_at), 'MMM d, yyyy h:mm a')} · {a.duration_minutes} min</div>
                   </div>
-                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                    <span style={{ background: STATUS_COLORS[a.status] || '#f1f5f9', padding: '2px 8px', borderRadius: 10, fontSize: 12 }}>{a.status}</span>
-                    <button onClick={() => setEditing(a)} style={{ background: '#f1f5f9', border: 'none', padding: '4px 10px', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}>Edit</button>
-                    <button onClick={() => { if (confirm('Delete this appointment?')) remove.mutate(a.id) }}
-                      style={{ background: '#fee2e2', color: '#dc2626', border: 'none', padding: '4px 10px', borderRadius: 4, cursor: 'pointer', fontSize: 12 }}>Delete</button>
+                  <div className="flex gap-2 items-center">
+                    <span className="px-2 py-1 rounded-full text-xs" style={{ backgroundColor: STATUS_COLORS[a.status] || '#f1f5f9' }}>{a.status}</span>
                   </div>
                 </div>
               )}
             </div>
           ))}
-          {appointments.length === 0 && <p style={{ color: '#94a3b8' }}>No appointments found.</p>}
+          {appointments.length === 0 && <p className="text-slate-400">No appointments found.</p>}
         </div>
       )}
     </div>

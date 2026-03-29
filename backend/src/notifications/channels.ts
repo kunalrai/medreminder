@@ -30,11 +30,21 @@ function renderTemplate(template: string | undefined, ctx: MessageContext): stri
     voice: `Hello {patient_name}. This is a reminder from Dr. {doctor_name}. You have an appointment on {appointment_time}. Press 1 to confirm, or press 2 to be connected to reschedule.`,
     whatsapp: `Hi {patient_name} 👋 Reminder: appointment with Dr. {doctor_name} on {appointment_time}. Reply YES to confirm.`,
   };
-  const t = template || defaultTemplates[ctx.channel];
-  return t
+
+  let channelTemplate = template || defaultTemplates[ctx.channel];
+  
+  if (template?.includes(`[${ctx.channel.toUpperCase()}]`)) {
+    const match = template.match(new RegExp(`\\[${ctx.channel.toUpperCase()}\\]\\n([\\s\\S]*?)(?:\\[|$)`, 'i'));
+    if (match && match[1]) {
+      channelTemplate = match[1].trim();
+    }
+  }
+
+  return channelTemplate
     .replace(/{patient_name}/g, ctx.patientName)
     .replace(/{doctor_name}/g, ctx.doctorName)
-    .replace(/{appointment_time}/g, ctx.appointmentTime);
+    .replace(/{appointment_time}/g, ctx.appointmentTime)
+    .replace(/{appointment_date}/g, ctx.appointmentTime.split(' at ')[0]);
 }
 
 async function sendSMS(ctx: MessageContext): Promise<SendResult> {

@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import pool from './index';
 
 const migrations = `
@@ -60,7 +61,7 @@ CREATE TABLE IF NOT EXISTS ar_reminders (
   appointment_id UUID NOT NULL REFERENCES ar_appointments(id) ON DELETE CASCADE,
   rule_id UUID REFERENCES ar_reminder_rules(id) ON DELETE SET NULL,
   channel VARCHAR(50) NOT NULL CHECK (channel IN ('sms', 'email', 'voice', 'whatsapp')),
-  status VARCHAR(50) DEFAULT 'pending' CHECK (status IN ('pending', 'sent', 'delivered', 'failed')),
+  status VARCHAR(50) DEFAULT 'pending' CHECK (status IN ('pending', 'sent', 'delivered', 'failed', 'retrying')),
   scheduled_at TIMESTAMPTZ NOT NULL,
   sent_at TIMESTAMPTZ,
   error_message TEXT,
@@ -74,6 +75,39 @@ CREATE INDEX IF NOT EXISTS idx_ar_appointments_patient ON ar_appointments(patien
 CREATE INDEX IF NOT EXISTS idx_ar_appointments_scheduled ON ar_appointments(scheduled_at);
 CREATE INDEX IF NOT EXISTS idx_ar_reminders_appointment ON ar_reminders(appointment_id);
 CREATE INDEX IF NOT EXISTS idx_ar_reminders_scheduled ON ar_reminders(scheduled_at) WHERE status = 'pending';
+
+-- Doctor settings (Twilio, SendGrid, OpenRouter, etc.)
+CREATE TABLE IF NOT EXISTS doctor_settings (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  doctor_id UUID UNIQUE NOT NULL REFERENCES ar_doctors(id) ON DELETE CASCADE,
+  twilio_account_sid VARCHAR(255),
+  twilio_auth_token VARCHAR(255),
+  twilio_from_number VARCHAR(50),
+  twilio_whatsapp_number VARCHAR(50),
+  twilio_twiml_url VARCHAR(500),
+  sendgrid_api_key VARCHAR(255),
+  sendgrid_from_email VARCHAR(255),
+  openrouter_api_key VARCHAR(255),
+  openrouter_model VARCHAR(100) DEFAULT 'zhipu/glm-4.5-air:free',
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Inbox (patient communications)
+CREATE TABLE IF NOT EXISTS inbox_messages (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  doctor_id UUID NOT NULL REFERENCES ar_doctors(id) ON DELETE CASCADE,
+  patient_id UUID REFERENCES ar_patients(id) ON DELETE SET NULL,
+  patient_name VARCHAR(255),
+  patient_email VARCHAR(255),
+  subject VARCHAR(500),
+  body TEXT,
+  is_read BOOLEAN DEFAULT FALSE,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_inbox_doctor ON inbox_messages(doctor_id);
+CREATE INDEX IF NOT EXISTS idx_inbox_read ON inbox_messages(doctor_id, is_read);
 `;
 
 export async function runMigrations() {

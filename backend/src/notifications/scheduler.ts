@@ -57,6 +57,24 @@ export async function scheduleRemindersForAppointment(appointmentId: string, doc
   }
 }
 
+async function getDoctorSettings(doctorId: string): Promise<any> {
+  const result = await pool.query(
+    'SELECT * FROM doctor_settings WHERE doctor_id = $1',
+    [doctorId]
+  );
+  return result.rows[0] || {};
+}
+
+function setEnvForDoctor(settings: any) {
+  if (settings.twilio_account_sid) process.env.TWILIO_ACCOUNT_SID = settings.twilio_account_sid;
+  if (settings.twilio_auth_token) process.env.TWILIO_AUTH_TOKEN = settings.twilio_auth_token;
+  if (settings.twilio_from_number) process.env.TWILIO_FROM_NUMBER = settings.twilio_from_number;
+  if (settings.twilio_whatsapp_number) process.env.TWILIO_WHATSAPP_NUMBER = settings.twilio_whatsapp_number;
+  if (settings.twilio_twiml_url) process.env.TWILIO_TWIML_URL = settings.twilio_twiml_url;
+  if (settings.sendgrid_api_key) process.env.SENDGRID_API_KEY = settings.sendgrid_api_key;
+  if (settings.sendgrid_from_email) process.env.SENDGRID_FROM_EMAIL = settings.sendgrid_from_email;
+}
+
 /**
  * Process due reminders — dispatch them and update status.
  * Includes retry logic for failed reminders.
@@ -70,7 +88,8 @@ export async function processDueReminders(): Promise<void> {
              a.scheduled_at as appointment_time, a.title as appointment_title,
              p.name as patient_name, p.email as patient_email, p.phone as patient_phone, p.whatsapp as patient_whatsapp,
              d.name as doctor_name,
-             rr.message_template
+             COALESCE(rr.message_template, '') as message_template,
+             a.doctor_id
       FROM ar_reminders r
       JOIN ar_appointments a ON r.appointment_id = a.id
       JOIN ar_patients p ON a.patient_id = p.id
@@ -79,10 +98,13 @@ export async function processDueReminders(): Promise<void> {
       WHERE r.status = 'pending'
         AND r.scheduled_at <= NOW()
       LIMIT 50
-      FOR UPDATE SKIP LOCKED
     `);
 
     for (const row of result.rows) {
+      // Load doctor settings
+      const settings = await getDoctorSettings(row.doctor_id);
+      setEnvForDoctor(settings);
+
       const to = row.channel === 'email' ? row.patient_email
                : row.channel === 'whatsapp' ? (row.patient_whatsapp || row.patient_phone)
                : row.patient_phone;
@@ -104,7 +126,12 @@ export async function processDueReminders(): Promise<void> {
         customTemplate: row.message_template,
       };
 
-      const result2 = await sendNotification(ctx);
+      let result2: { success: boolean; error?: string };
+      try {
+        result2 = await sendNotification(ctx);
+      } catch (err: any) {
+        result2 = { success: false, error: err?.message || String(err) };
+      }
 
       if (result2.success) {
         await client.query(
@@ -136,6 +163,7 @@ export async function retryFailedReminders(): Promise<void> {
       FROM ar_reminders r
       LEFT JOIN ar_reminders siblings ON siblings.appointment_id = r.appointment_id
         AND siblings.rule_id = r.rule_id AND siblings.channel = r.channel
+        AND siblings.status IN ('failed', 'retrying', 'sent')
       WHERE r.status = 'failed'
       GROUP BY r.id
       HAVING COUNT(siblings.id) < $1
@@ -146,14 +174,17 @@ export async function retryFailedReminders(): Promise<void> {
       const delayMin = RETRY_DELAYS_MINUTES[attempt - 1] || 60;
       const retryAt = new Date(Date.now() + delayMin * 60 * 1000);
 
+      // Mark original as 'retrying' so it won't be picked up again
       await client.query(
-        `INSERT INTO ar_reminders (appointment_id, rule_id, channel, scheduled_at)
-         VALUES ($1, $2, $3, $4)
-         ON CONFLICT DO NOTHING`,
-        [row.appointment_id, row.rule_id, row.channel, retryAt.toISOString()]
+        `UPDATE ar_reminders SET status='retrying' WHERE id=$1`,
+        [row.id]
       );
 
-      // Mark original as 'failed' (keep for audit)
+      await client.query(
+        `INSERT INTO ar_reminders (appointment_id, rule_id, channel, scheduled_at)
+         VALUES ($1, $2, $3, $4)`,
+        [row.appointment_id, row.rule_id, row.channel, retryAt.toISOString()]
+      );
     }
   } finally {
     client.release();

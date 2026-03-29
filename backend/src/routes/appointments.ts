@@ -30,6 +30,24 @@ router.get('/', async (req: AuthRequest, res: Response) => {
   }
 });
 
+router.get('/:id', async (req: AuthRequest, res: Response) => {
+  try {
+    const result = await pool.query(`
+      SELECT a.*, p.name AS patient_name, p.email AS patient_email, p.phone AS patient_phone
+      FROM ar_appointments a
+      JOIN ar_patients p ON a.patient_id = p.id
+      WHERE a.id = $1 AND a.doctor_id = $2
+    `, [req.params.id, req.doctorId]);
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Appointment not found' });
+    }
+    return res.json(result.rows[0]);
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 router.post('/', async (req: AuthRequest, res: Response) => {
   const { patient_id, scheduled_at, duration_minutes, title, notes } = req.body;
   if (!patient_id || !scheduled_at) return res.status(400).json({ error: 'patient_id and scheduled_at required' });

@@ -7,8 +7,11 @@ import RegisterPage from './pages/RegisterPage'
 import DashboardPage from './pages/DashboardPage'
 import PatientsPage from './pages/PatientsPage'
 import AppointmentsPage from './pages/AppointmentsPage'
+import AppointmentDetailPage from './pages/AppointmentDetailPage'
 import ReminderRulesPage from './pages/ReminderRulesPage'
 import AnalyticsPage from './pages/AnalyticsPage'
+import SettingsPage from './pages/SettingsPage'
+import InboxPage from './pages/InboxPage'
 
 function RequireAuth({ children }: { children: React.ReactElement }) {
   const { doctor, loading } = useAuth()
@@ -27,8 +30,11 @@ export default function App() {
         <Route path="dashboard" element={<DashboardPage />} />
         <Route path="patients" element={<PatientsPage />} />
         <Route path="appointments" element={<AppointmentsPage />} />
+        <Route path="appointments/:id" element={<AppointmentDetailPage />} />
         <Route path="reminder-rules" element={<ReminderRulesPage />} />
         <Route path="analytics" element={<AnalyticsPage />} />
+        <Route path="settings" element={<SettingsPage />} />
+        <Route path="inbox" element={<InboxPage />} />
       </Route>
     </Routes>
   )

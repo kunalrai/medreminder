@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../api'
 
@@ -8,74 +9,55 @@ interface Reminder {
   appointment_time: string; error_message?: string;
 }
 
-const CHANNEL_COLORS: Record<string, string> = {
-  sms: '#0891b2', email: '#1e40af', voice: '#7c3aed', whatsapp: '#059669'
-}
-const STATUS_COLORS: Record<string, string> = {
-  sent: '#d1fae5', delivered: '#a7f3d0', failed: '#fee2e2', pending: '#fef9c3'
-}
+const CHANNEL_COLORS: Record<string, string> = { sms: '#0891b2', email: '#1e40af', voice: '#7c3aed', whatsapp: '#059669' }
+const STATUS_COLORS: Record<string, string> = { sent: '#d1fae5', delivered: '#a7f3d0', failed: '#fee2e2', pending: '#fef9c3' }
 
 export default function AnalyticsPage() {
-  const { data: stats = [] } = useQuery({
-    queryKey: ['reminder-stats'],
-    queryFn: () => api.get<ReminderStat[]>('/reminders/stats').then(r => r.data),
-  })
-  const { data: reminders = [] } = useQuery({
-    queryKey: ['reminders'],
-    queryFn: () => api.get<Reminder[]>('/reminders').then(r => r.data),
-  })
+  const [expandedId, setExpandedId] = useState<string | null>(null)
+  
+  const { data: stats = [] } = useQuery({ queryKey: ['reminder-stats'], queryFn: () => api.get<ReminderStat[]>('/reminders/stats').then(r => r.data) })
+  const { data: reminders = [] } = useQuery({ queryKey: ['reminders'], queryFn: () => api.get<Reminder[]>('/reminders').then(r => r.data) })
 
   const channels = ['sms', 'email', 'voice', 'whatsapp']
   const statuses = ['pending', 'sent', 'delivered', 'failed']
-
-  const getCount = (channel: string, status: string) =>
-    parseInt(stats.find(s => s.channel === channel && s.status === status)?.count || '0')
-
+  const getCount = (channel: string, status: string) => parseInt(stats.find(s => s.channel === channel && s.status === status)?.count || '0')
   const totalSent = stats.filter(s => ['sent', 'delivered'].includes(s.status)).reduce((a, s) => a + parseInt(s.count), 0)
   const totalFailed = stats.filter(s => s.status === 'failed').reduce((a, s) => a + parseInt(s.count), 0)
   const totalPending = stats.filter(s => s.status === 'pending').reduce((a, s) => a + parseInt(s.count), 0)
 
   return (
     <div>
-      <h2 style={{ marginBottom: 20 }}>Analytics & Delivery Tracking</h2>
+      <h2 className="text-xl font-bold text-slate-800 mb-5">Analytics & Delivery Tracking</h2>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 16, marginBottom: 32 }}>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
         {[
           { label: 'Sent / Delivered', value: totalSent, color: '#059669' },
           { label: 'Pending', value: totalPending, color: '#d97706' },
           { label: 'Failed', value: totalFailed, color: '#dc2626' },
         ].map(s => (
-          <div key={s.label} style={{ background: 'white', borderRadius: 10, padding: '20px 24px', borderLeft: `4px solid ${s.color}`, boxShadow: '0 1px 4px rgba(0,0,0,0.06)' }}>
-            <div style={{ fontSize: 28, fontWeight: 700, color: s.color }}>{s.value}</div>
-            <div style={{ fontSize: 13, color: '#64748b', marginTop: 4 }}>{s.label}</div>
+          <div key={s.label} className="bg-white rounded-xl p-4 border-l-4 shadow-sm" style={{ borderLeftColor: s.color }}>
+            <div className="text-2xl font-bold" style={{ color: s.color }}>{s.value}</div>
+            <div className="text-sm text-slate-500 mt-1">{s.label}</div>
           </div>
         ))}
       </div>
 
-      <h3 style={{ marginBottom: 12 }}>Delivery by Channel</h3>
-      <div style={{ background: 'white', borderRadius: 10, padding: 20, marginBottom: 32, boxShadow: '0 1px 4px rgba(0,0,0,0.06)', overflowX: 'auto' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
+      <h3 className="text-base font-semibold text-slate-800 mb-3">Delivery by Channel</h3>
+      <div className="bg-white rounded-xl p-4 shadow-sm mb-6 overflow-x-auto">
+        <table className="w-full text-sm min-w-[400px]">
           <thead>
-            <tr>
-              <th style={{ textAlign: 'left', padding: '8px 12px', borderBottom: '2px solid #e2e8f0' }}>Channel</th>
-              {statuses.map(s => <th key={s} style={{ textAlign: 'center', padding: '8px 12px', borderBottom: '2px solid #e2e8f0', textTransform: 'capitalize' }}>{s}</th>)}
+            <tr className="border-b-2 border-slate-200">
+              <th className="text-left py-2 px-3">Channel</th>
+              {statuses.map(s => <th key={s} className="text-center py-2 px-2 capitalize text-xs">{s}</th>)}
             </tr>
           </thead>
           <tbody>
             {channels.map(ch => (
-              <tr key={ch}>
-                <td style={{ padding: '8px 12px', borderBottom: '1px solid #f1f5f9' }}>
-                  <span style={{ background: CHANNEL_COLORS[ch], color: 'white', padding: '2px 8px', borderRadius: 10, fontSize: 12 }}>{ch.toUpperCase()}</span>
-                </td>
+              <tr key={ch} className="border-b border-slate-100">
+                <td className="py-2 px-3"><span className="px-2 py-0.5 rounded-full text-white text-xs" style={{ backgroundColor: CHANNEL_COLORS[ch] }}>{ch.toUpperCase()}</span></td>
                 {statuses.map(st => {
                   const count = getCount(ch, st)
-                  return (
-                    <td key={st} style={{ textAlign: 'center', padding: '8px 12px', borderBottom: '1px solid #f1f5f9' }}>
-                      {count > 0 ? (
-                        <span style={{ background: STATUS_COLORS[st], padding: '2px 8px', borderRadius: 10, fontSize: 12 }}>{count}</span>
-                      ) : '—'}
-                    </td>
-                  )
+                  return <td key={st} className="text-center py-2 px-2">{count > 0 ? <span className="px-2 py-0.5 rounded-full text-xs" style={{ backgroundColor: STATUS_COLORS[st] }}>{count}</span> : '—'}</td>
                 })}
               </tr>
             ))}
@@ -83,22 +65,35 @@ export default function AnalyticsPage() {
         </table>
       </div>
 
-      <h3 style={{ marginBottom: 12 }}>Recent Reminder Log</h3>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <h3 className="text-base font-semibold text-slate-800 mb-3">Recent Reminder Log</h3>
+      <div className="space-y-2">
         {reminders.slice(0, 20).map(r => (
-          <div key={r.id} style={{ background: 'white', padding: '12px 16px', borderRadius: 8, boxShadow: '0 1px 4px rgba(0,0,0,0.06)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 13 }}>
-            <div>
-              <span style={{ fontWeight: 600 }}>{r.patient_name}</span>
-              <span style={{ color: '#64748b' }}> · {r.appointment_title || 'Appointment'}</span>
+          <div key={r.id} className="bg-white rounded-lg shadow-sm">
+            <div 
+              className="p-3 flex flex-wrap justify-between items-center gap-2 text-sm cursor-pointer hover:bg-slate-50"
+              onClick={() => setExpandedId(expandedId === r.id ? null : r.id)}
+            >
+              <div className="flex-1 min-w-[150px]">
+                <span className="font-medium text-slate-800">{r.patient_name}</span>
+                <span className="text-slate-500"> · {r.appointment_title || 'Appointment'}</span>
+              </div>
+              <div className="flex gap-1.5 items-center flex-wrap">
+                <span className="px-1.5 py-0.5 rounded text-white text-xs" style={{ backgroundColor: CHANNEL_COLORS[r.channel] }}>{r.channel}</span>
+                <span className="px-1.5 py-0.5 rounded text-xs" style={{ backgroundColor: STATUS_COLORS[r.status] || '#f1f5f9' }}>{r.status}</span>
+                {r.error_message && <span className="text-red-500 text-xs">⚠️ {r.status === 'failed' ? 'Failed' : ''}</span>}
+              </div>
             </div>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <span style={{ background: CHANNEL_COLORS[r.channel], color: 'white', padding: '1px 6px', borderRadius: 8, fontSize: 11 }}>{r.channel}</span>
-              <span style={{ background: STATUS_COLORS[r.status] || '#f1f5f9', padding: '1px 6px', borderRadius: 8, fontSize: 11 }}>{r.status}</span>
-              {r.error_message && <span style={{ color: '#dc2626', fontSize: 11 }} title={r.error_message}>⚠ error</span>}
-            </div>
+            {expandedId === r.id && r.error_message && (
+              <div className="px-3 pb-3">
+                <div className="bg-red-50 border border-red-200 rounded-lg p-3">
+                  <div className="text-xs font-medium text-red-700 mb-1">Failure Reason:</div>
+                  <div className="text-sm text-red-600">{r.error_message}</div>
+                </div>
+              </div>
+            )}
           </div>
         ))}
-        {reminders.length === 0 && <p style={{ color: '#94a3b8' }}>No reminders sent yet.</p>}
+        {reminders.length === 0 && <p className="text-slate-400 text-sm">No reminders sent yet.</p>}
       </div>
     </div>
   )
